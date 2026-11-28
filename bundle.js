@@ -11543,7 +11543,7 @@ function defaults () {
     drive[`${name}/`] = {}
   }
   drive['style/'] = {
-    'demo.css': { $ref: '../src/node_modules/css/default/demo.css' }
+    'demo.css': { $ref: 'demo.css' }
   }
   return {
     _: {
