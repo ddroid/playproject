@@ -11064,7 +11064,7 @@ function defaults () {
   const mapping = { style: 'style' }
   const drive = {
     'style/': {
-      'app.css': { $ref: 'node_modules/css/default/app.css' }
+      'app.css': { $ref: 'app.css' }
     },
     'content/': {},
     // tabs inside devkit maps a "count" dataset up to the root
