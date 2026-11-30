@@ -8,7 +8,7 @@ const docs_admin = DOCS(__filename)().admin
 const topnav = require('topnav')
 const header = require('header')
 const footer = require('footer')
-const theme_widget = require('theme_widget')
+const theme_widget = require('devkit')
 // site sections, in page order
 const sections = { topnav, header, footer }
 
@@ -46,9 +46,9 @@ async function app (opts) {
     if (!sub) { console.error(`app: no sub found for "${name}"`); continue }
     site.append(await make({ ...sub }, io.invite(name, { app: id })))
   }
-  const devkit_sub = find_sub('theme_widget')
+  const devkit_sub = find_sub('devkit')
   if (devkit_sub) devkit.append(await theme_widget({ ...devkit_sub }, io.invite('theme_widget', { up: id })))
-  else console.error('app: no sub found for "theme_widget", devkit will not render')
+  else console.error('app: no sub found for "devkit", devkit will not render')
 
   return el
 
@@ -149,7 +149,7 @@ function defaults () {
       topnav: { $: '' },
       header: { $: '' },
       footer: { $: '' },
-      theme_widget: { $: '' }
+      devkit: { $: '' }
     },
     drive: {}
   }
@@ -161,7 +161,7 @@ function defaults () {
         topnav: section,
         header: section,
         footer: section,
-        theme_widget: { $: '', 0: '', mapping }
+        devkit: { $: '', 0: '', mapping }
       },
       drive
     }
