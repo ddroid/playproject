@@ -11169,12 +11169,11 @@ async function footer (opts, invite) {
   }
   function io_app () {
     return function onmessage_from_app (msg) {
-      const handlers = { scroll }
+      const handlers = {}
       const handler = handlers[msg.type] || fail_message
       handler(msg)
     }
   }
-  function scroll () { el.scrollIntoView({ behavior: 'smooth' }) }
   function fail_message (msg) { console.warn('footer: unknown message', msg) }
 }
 
@@ -11293,12 +11292,11 @@ async function header (opts, invite) {
   }
   function io_app () {
     return function onmessage_from_app (msg) {
-      const handlers = { scroll }
+      const handlers = {}
       const handler = handlers[msg.type] || fail_message
       handler(msg)
     }
   }
-  function scroll () { el.scrollIntoView({ behavior: 'smooth' }) }
   function fail_message (msg) { console.warn('header: unknown message', msg) }
 }
 
@@ -11437,12 +11435,11 @@ async function topnav (opts, invite) {
   }
   function io_app () {
     return function onmessage_from_app (msg) {
-      const handlers = { scroll }
+      const handlers = {}
       const handler = handlers[msg.type] || fail_message
       handler(msg)
     }
   }
-  function scroll () { el.scrollIntoView({ behavior: 'smooth' }) }
   function fail_message (msg) { console.warn('topnav: unknown message', msg) }
 }
 
