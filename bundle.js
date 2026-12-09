@@ -10893,7 +10893,7 @@ function net (id) {
 const STATE = require('STATE')
 const statedb = STATE(__filename)
 const { get } = statedb(defaults)
-const net = require('net_helper')
+const net = require('net')
 const DOCS = require('DOCS')
 const docs_admin = DOCS(__filename)().admin
 
@@ -10906,7 +10906,7 @@ const sections = { topnav, header, footer }
 
 module.exports = app
 
-async function app (opts) {
+async function app (opts, invite) {
   const { id, sdb } = await get(opts.sid)
   const { drive } = sdb
   const on = {
@@ -10928,18 +10928,27 @@ async function app (opts) {
   const status = { devkit_open: false }
 
   const { io, _ } = net(id)
-  io.on = { theme_widget: io_theme_widget() }
+  io.on = {
+    up: io_up(),
+    theme_widget: io_theme_widget()
+  }
   for (const name of Object.keys(sections)) io.on[name] = io_section(name)
 
   const subs = await sdb.watch(onbatch)
 
+  // invites before io.accept: net holds what is sent to a child until the child accepts
+  const section_invites = {}
+  for (const name of Object.keys(sections)) section_invites[name] = io.invite(name, { app: id })
+  const devkit_sub = find_sub('devkit')
+  const theme_widget_invite = devkit_sub ? io.invite('theme_widget', { up: id }) : null
+  if (invite) io.accept(invite)
+
   for (const [name, make] of Object.entries(sections)) {
     const sub = find_sub(name)
     if (!sub) { console.error(`app: no sub found for "${name}"`); continue }
-    site.append(await make({ ...sub }, io.invite(name, { app: id })))
+    site.append(await make({ ...sub }, section_invites[name]))
   }
-  const devkit_sub = find_sub('devkit')
-  if (devkit_sub) devkit.append(await theme_widget({ ...devkit_sub }, io.invite('theme_widget', { up: id })))
+  if (devkit_sub) devkit.append(await theme_widget({ ...devkit_sub }, theme_widget_invite))
   else console.error('app: no sub found for "devkit", devkit will not render')
 
   return el
@@ -10980,13 +10989,34 @@ async function app (opts) {
     target.scrollIntoView({ behavior: 'smooth' })
   }
 
+  function io_up () {
+    const handlers = {
+      state_entries: forward_devkit
+    }
+    return function onmessage_from_page (msg) {
+      const handler = handlers[msg.type] || fail_message
+      handler(msg)
+    }
+  }
+  function forward_devkit (msg) {
+    if (!_.theme_widget) return
+    _.theme_widget(msg.type, msg.head ? { cause: msg.head } : {}, msg.data)
+  }
+  function forward_up (msg) {
+    if (!_.up) return
+    _.up(msg.type, msg.head ? { cause: msg.head } : {}, msg.data)
+  }
+
   function io_theme_widget () {
+    const handlers = {
+      set_docs_mode: msg => docs_admin.set_docs_mode(msg.data.active),
+      set_doc_display_handler: msg => docs_admin.set_doc_display_handler(msg.data.callback),
+      focused_app_changed: send_actions,
+      admin_put: forward_up,
+      admin_register_dataset: forward_up,
+      admin_switch_dataset: forward_up
+    }
     return function onmessage_from_devkit (msg) {
-      const handlers = {
-        set_docs_mode: msg => docs_admin.set_docs_mode(msg.data.active),
-        set_doc_display_handler: msg => docs_admin.set_doc_display_handler(msg.data.callback),
-        focused_app_changed: send_actions
-      }
       const handler = handlers[msg.type] || fail_message
       handler(msg)
     }
@@ -11006,10 +11036,12 @@ async function app (opts) {
 }
 
 function defaults () {
-  const section = {
-    $: '',
-    0: '',
-    mapping: { style: 'style', content: 'content' }
+  function section () {
+    return {
+      $: '',
+      0: '',
+      mapping: { style: 'style', content: 'content' }
+    }
   }
   const devkit_datasets = [
     'commands', 'icons', 'scroll', 'actions', 'hardcons', 'files', 'highlight',
@@ -11036,7 +11068,7 @@ function defaults () {
   return {
     api,
     _: {
-      net_helper: { $: '' },
+      net: { $: '' },
       DOCS: { $: '' },
       topnav: { $: '' },
       header: { $: '' },
@@ -11048,11 +11080,11 @@ function defaults () {
   function api () {
     return {
       _: {
-        net_helper: { 0: '' },
+        net: { 0: '' },
         DOCS: { 0: '' },
-        topnav: section,
-        header: section,
-        footer: section,
+        topnav: section(),
+        header: section(),
+        footer: section(),
         devkit: { $: '', 0: '', mapping }
       },
       drive
@@ -11061,7 +11093,7 @@ function defaults () {
 }
 
 }).call(this)}).call(this,"/src/app.js")
-},{"DOCS":26,"STATE":1,"devkit":2,"footer":29,"header":31,"net_helper":27,"topnav":33}],29:[function(require,module,exports){
+},{"DOCS":26,"STATE":1,"devkit":2,"footer":29,"header":31,"net":1,"topnav":33}],29:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -11431,9 +11463,10 @@ function defaults () {
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
-statedb.admin()
-const { sdb } = statedb(defaults)
+const admin = statedb.admin()
+const { id, sdb } = statedb(defaults)
 const { drive } = sdb
+const net = require('net')
 const app = require('../src/app')
 const sheet = new CSSStyleSheet()
 config().then(boot)
@@ -11463,11 +11496,19 @@ async function boot () {
   const on = {
     style: inject
   }
+  const { io, _ } = net(id)
+  io.on = {
+    app: io_app()
+  }
   const [opts] = await sdb.watch(onbatch)
   const el = document.body
   const shadow = el.attachShadow({ mode: 'closed' })
   shadow.adoptedStyleSheets = [sheet]
-  shadow.append(await app(opts))
+  shadow.append(await app(opts, io.invite('app', { up: id })))
+  send_state_entries()
+  admin.on(send_state_entries)
+
+  function send_state_entries () { _.app('state_entries', {}, { root: id, entries: sdb.admin.get_all() }) }
 
   async function onbatch (batch) {
     for (const { type, paths } of batch) {
@@ -11477,6 +11518,41 @@ async function boot () {
     }
   }
   function fail (data, type) { console.warn('page: invalid batch', { cause: { data, type } }) }
+
+  function io_app () {
+    const handlers = {
+      admin_put: handle_admin_put,
+      admin_register_dataset: handle_admin_register_dataset,
+      admin_switch_dataset: handle_admin_switch_dataset
+    }
+    return function onmessage_from_app (msg) {
+      const handler = handlers[msg.type] || fail_message
+      handler(msg)
+    }
+
+    async function handle_admin_put (msg) {
+      const { path, value } = msg.data || {}
+      if (!path) return
+      try {
+        await sdb.admin.drive.put(path, value)
+      } catch (err) {
+        console.error('page: admin_put failed', err)
+      }
+    }
+    function handle_admin_register_dataset (msg) {
+      const { type, name, dataset } = msg.data || {}
+      if (!type || !name || !dataset) return
+      sdb.admin.register({ type, name, dataset })
+      send_state_entries()
+    }
+    function handle_admin_switch_dataset (msg) {
+      const { type, name } = msg.data || {}
+      if (!type) return
+      sdb.admin.swtch({ type, name })
+      send_state_entries()
+    }
+    function fail_message (msg) { console.warn('page: unhandled message from app', msg) }
+  }
 }
 function inject (data) { sheet.replaceSync(data.join('\n')) }
 
@@ -11500,6 +11576,7 @@ function defaults () {
   }
   return {
     _: {
+      net: 0,
       '../src/app': { $: '', 0: override_app, mapping }
     },
     drive
@@ -11513,4 +11590,4 @@ function defaults () {
 }
 
 }).call(this)}).call(this,"/web/page.js")
-},{"../src/app":28,"STATE":1}]},{},[34]);
+},{"../src/app":28,"STATE":1,"net":1}]},{},[34]);
