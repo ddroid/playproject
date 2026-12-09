@@ -1,8 +1,9 @@
 const STATE = require('STATE')
 const statedb = STATE(__filename)
-statedb.admin()
-const { sdb } = statedb(defaults)
+const admin = statedb.admin()
+const { id, sdb } = statedb(defaults)
 const { drive } = sdb
+const net = require('net')
 const app = require('../src/app')
 const sheet = new CSSStyleSheet()
 config().then(boot)
@@ -32,11 +33,19 @@ async function boot () {
   const on = {
     style: inject
   }
+  const { io, _ } = net(id)
+  io.on = {
+    app: io_app()
+  }
   const [opts] = await sdb.watch(onbatch)
   const el = document.body
   const shadow = el.attachShadow({ mode: 'closed' })
   shadow.adoptedStyleSheets = [sheet]
-  shadow.append(await app(opts))
+  shadow.append(await app(opts, io.invite('app', { up: id })))
+  send_state_entries()
+  admin.on(send_state_entries)
+
+  function send_state_entries () { _.app('state_entries', {}, { root: id, entries: sdb.admin.get_all() }) }
 
   async function onbatch (batch) {
     for (const { type, paths } of batch) {
@@ -46,6 +55,41 @@ async function boot () {
     }
   }
   function fail (data, type) { console.warn('page: invalid batch', { cause: { data, type } }) }
+
+  function io_app () {
+    const handlers = {
+      admin_put: handle_admin_put,
+      admin_register_dataset: handle_admin_register_dataset,
+      admin_switch_dataset: handle_admin_switch_dataset
+    }
+    return function onmessage_from_app (msg) {
+      const handler = handlers[msg.type] || fail_message
+      handler(msg)
+    }
+
+    async function handle_admin_put (msg) {
+      const { path, value } = msg.data || {}
+      if (!path) return
+      try {
+        await sdb.admin.drive.put(path, value)
+      } catch (err) {
+        console.error('page: admin_put failed', err)
+      }
+    }
+    function handle_admin_register_dataset (msg) {
+      const { type, name, dataset } = msg.data || {}
+      if (!type || !name || !dataset) return
+      sdb.admin.register({ type, name, dataset })
+      send_state_entries()
+    }
+    function handle_admin_switch_dataset (msg) {
+      const { type, name } = msg.data || {}
+      if (!type) return
+      sdb.admin.swtch({ type, name })
+      send_state_entries()
+    }
+    function fail_message (msg) { console.warn('page: unhandled message from app', msg) }
+  }
 }
 function inject (data) { sheet.replaceSync(data.join('\n')) }
 
@@ -69,6 +113,7 @@ function defaults () {
   }
   return {
     _: {
+      net: 0,
       '../src/app': { $: '', 0: override_app, mapping }
     },
     drive

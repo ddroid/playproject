@@ -1,7 +1,7 @@
 const STATE = require('STATE')
 const statedb = STATE(__filename)
 const { get } = statedb(defaults)
-const net = require('net_helper')
+const net = require('net')
 const DOCS = require('DOCS')
 const docs_admin = DOCS(__filename)().admin
 
@@ -14,7 +14,7 @@ const sections = { topnav, header, footer }
 
 module.exports = app
 
-async function app (opts) {
+async function app (opts, invite) {
   const { id, sdb } = await get(opts.sid)
   const { drive } = sdb
   const on = {
@@ -36,18 +36,27 @@ async function app (opts) {
   const status = { devkit_open: false }
 
   const { io, _ } = net(id)
-  io.on = { theme_widget: io_theme_widget() }
+  io.on = {
+    up: io_up(),
+    theme_widget: io_theme_widget()
+  }
   for (const name of Object.keys(sections)) io.on[name] = io_section(name)
 
   const subs = await sdb.watch(onbatch)
 
+  // invites before io.accept: net holds what is sent to a child until the child accepts
+  const section_invites = {}
+  for (const name of Object.keys(sections)) section_invites[name] = io.invite(name, { app: id })
+  const devkit_sub = find_sub('devkit')
+  const theme_widget_invite = devkit_sub ? io.invite('theme_widget', { up: id }) : null
+  if (invite) io.accept(invite)
+
   for (const [name, make] of Object.entries(sections)) {
     const sub = find_sub(name)
     if (!sub) { console.error(`app: no sub found for "${name}"`); continue }
-    site.append(await make({ ...sub }, io.invite(name, { app: id })))
+    site.append(await make({ ...sub }, section_invites[name]))
   }
-  const devkit_sub = find_sub('devkit')
-  if (devkit_sub) devkit.append(await theme_widget({ ...devkit_sub }, io.invite('theme_widget', { up: id })))
+  if (devkit_sub) devkit.append(await theme_widget({ ...devkit_sub }, theme_widget_invite))
   else console.error('app: no sub found for "devkit", devkit will not render')
 
   return el
@@ -88,13 +97,34 @@ async function app (opts) {
     target.scrollIntoView({ behavior: 'smooth' })
   }
 
+  function io_up () {
+    const handlers = {
+      state_entries: forward_devkit
+    }
+    return function onmessage_from_page (msg) {
+      const handler = handlers[msg.type] || fail_message
+      handler(msg)
+    }
+  }
+  function forward_devkit (msg) {
+    if (!_.theme_widget) return
+    _.theme_widget(msg.type, msg.head ? { cause: msg.head } : {}, msg.data)
+  }
+  function forward_up (msg) {
+    if (!_.up) return
+    _.up(msg.type, msg.head ? { cause: msg.head } : {}, msg.data)
+  }
+
   function io_theme_widget () {
+    const handlers = {
+      set_docs_mode: msg => docs_admin.set_docs_mode(msg.data.active),
+      set_doc_display_handler: msg => docs_admin.set_doc_display_handler(msg.data.callback),
+      focused_app_changed: send_actions,
+      admin_put: forward_up,
+      admin_register_dataset: forward_up,
+      admin_switch_dataset: forward_up
+    }
     return function onmessage_from_devkit (msg) {
-      const handlers = {
-        set_docs_mode: msg => docs_admin.set_docs_mode(msg.data.active),
-        set_doc_display_handler: msg => docs_admin.set_doc_display_handler(msg.data.callback),
-        focused_app_changed: send_actions
-      }
       const handler = handlers[msg.type] || fail_message
       handler(msg)
     }
@@ -144,7 +174,7 @@ function defaults () {
   return {
     api,
     _: {
-      net_helper: { $: '' },
+      net: { $: '' },
       DOCS: { $: '' },
       topnav: { $: '' },
       header: { $: '' },
@@ -156,7 +186,7 @@ function defaults () {
   function api () {
     return {
       _: {
-        net_helper: { 0: '' },
+        net: { 0: '' },
         DOCS: { 0: '' },
         topnav: section,
         header: section,
