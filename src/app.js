@@ -144,10 +144,12 @@ async function app (opts, invite) {
 }
 
 function defaults () {
-  const section = {
-    $: '',
-    0: '',
-    mapping: { style: 'style', content: 'content' }
+  function section () {
+    return {
+      $: '',
+      0: '',
+      mapping: { style: 'style', content: 'content' }
+    }
   }
   const devkit_datasets = [
     'commands', 'icons', 'scroll', 'actions', 'hardcons', 'files', 'highlight',
@@ -188,9 +190,9 @@ function defaults () {
       _: {
         net: { 0: '' },
         DOCS: { 0: '' },
-        topnav: section,
-        header: section,
-        footer: section,
+        topnav: section(),
+        header: section(),
+        footer: section(),
         devkit: { $: '', 0: '', mapping }
       },
       drive
