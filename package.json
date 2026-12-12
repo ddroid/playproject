@@ -49,7 +49,7 @@
     "browserify": "^17.0.1"
   },
   "dependencies": {
-    "devkit": "github:ddroid/devkit#4e918b751cf95cee98bdeb52eeb9d1234a55411e",
+    "devkit": "github:ddroid/devkit#c2eee3c8f5beec2b73c71716980860e4f3eff2a9",
     "rellax": "^1.12.0",
     "ui-components": "github:ddroid/ui-components#f6095bc536d2ab461c091fe73c9010190243339f"
   }
