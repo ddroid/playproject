@@ -4,7 +4,7 @@ const admin = statedb.admin()
 const { id, sdb } = statedb(defaults)
 const { drive } = sdb
 const net = require('net')
-const app = require('../src/app')
+const app = require('..')
 const sheet = new CSSStyleSheet()
 config().then(boot)
 
@@ -114,7 +114,7 @@ function defaults () {
   return {
     _: {
       net: 0,
-      '../src/app': { $: '', 0: override_app, mapping }
+      '..': { $: '', 0: override_app, mapping }
     },
     drive
   }
