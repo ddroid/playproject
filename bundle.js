@@ -11418,13 +11418,10 @@ const STATE = require('STATE')
 const statedb = STATE(__filename)
 const { get } = statedb(defaults)
 const net = require('net')
-const DOCS = require('DOCS')
-const docs_admin = DOCS(__filename)().admin
 
 const topnav = require('topnav')
 const header = require('header')
 const footer = require('footer')
-const theme_widget = require('devkit')
 // site sections, in page order
 const sections = { topnav, header, footer }
 
@@ -11434,27 +11431,19 @@ async function app (opts, invite) {
   const { id, sdb } = await get(opts.sid)
   const { drive } = sdb
   const on = {
-    style: inject,
-    devkit: show_devkit
+    style: inject
   }
   const el = document.createElement('div')
   const shadow = el.attachShadow({ mode: 'closed' })
   shadow.innerHTML = `
-  <div id="top" class="wrap site"></div>
-  <aside class="devkit"></aside>
-  <button class="devkit-toggle">devkit</button>`
+  <div id="top" class="wrap site"></div>`
   const sheet = new CSSStyleSheet()
   shadow.adoptedStyleSheets = [sheet]
   const site = shadow.querySelector('.site')
-  const devkit = shadow.querySelector('.devkit')
-  const toggle = shadow.querySelector('.devkit-toggle')
-  toggle.onclick = ontoggle_click
-  const status = { devkit_open: false }
 
-  const { io, _ } = net(id)
+  const { io } = net(id)
   io.on = {
-    up: io_up(),
-    theme_widget: io_theme_widget()
+    up: io_up()
   }
   for (const name of Object.keys(sections)) io.on[name] = io_section(name)
 
@@ -11463,8 +11452,6 @@ async function app (opts, invite) {
   // invites before io.accept: net holds what is sent to a child until the child accepts
   const section_invites = {}
   for (const name of Object.keys(sections)) section_invites[name] = io.invite(name, { app: id })
-  const devkit_sub = find_sub('devkit')
-  const theme_widget_invite = devkit_sub ? io.invite('theme_widget', { up: id }) : null
   if (invite) io.accept(invite)
 
   for (const [name, make] of Object.entries(sections)) {
@@ -11472,8 +11459,6 @@ async function app (opts, invite) {
     if (!sub) { console.error(`app: no sub found for "${name}"`); continue }
     site.append(await make({ ...sub }, section_invites[name]))
   }
-  if (devkit_sub) devkit.append(await theme_widget({ ...devkit_sub }, theme_widget_invite))
-  else console.error('app: no sub found for "devkit", devkit will not render')
 
   return el
 
@@ -11489,15 +11474,6 @@ async function app (opts, invite) {
   }
   function fail (data, type) { console.warn('app: invalid batch', { cause: { data, type } }) }
   function inject (data) { sheet.replaceSync(data.join('\n')) }
-  function show_devkit ([state]) {
-    const { open } = typeof state === 'string' ? JSON.parse(state) : state
-    status.devkit_open = open
-    el.classList.toggle('devkit-open', open)
-    toggle.textContent = open ? 'close devkit' : 'devkit'
-  }
-  function ontoggle_click () {
-    drive.put('devkit/state.json', { open: !status.devkit_open })
-  }
 
   function io_section (name) {
     return function onmessage_from_section (msg) {
@@ -11514,47 +11490,11 @@ async function app (opts, invite) {
   }
 
   function io_up () {
-    const handlers = {
-      state_entries: forward_devkit
-    }
+    const handlers = {}
     return function onmessage_from_page (msg) {
       const handler = handlers[msg.type] || fail_message
       handler(msg)
     }
-  }
-  function forward_devkit (msg) {
-    if (!_.theme_widget) return
-    _.theme_widget(msg.type, msg.head ? { cause: msg.head } : {}, msg.data)
-  }
-  function forward_up (msg) {
-    if (!_.up) return
-    _.up(msg.type, msg.head ? { cause: msg.head } : {}, msg.data)
-  }
-
-  function io_theme_widget () {
-    const handlers = {
-      set_docs_mode: msg => docs_admin.set_docs_mode(msg.data.active),
-      set_doc_display_handler: msg => docs_admin.set_doc_display_handler(msg.data.callback),
-      focused_app_changed: send_actions,
-      admin_put: forward_up,
-      admin_register_dataset: forward_up,
-      admin_switch_dataset: forward_up
-    }
-    return function onmessage_from_devkit (msg) {
-      const handler = handlers[msg.type] || fail_message
-      handler(msg)
-    }
-  }
-  function send_actions (msg) {
-    const actions = get_actions(msg.data.sid)
-    const refs = { cause: msg.head }
-    _.theme_widget('update_actions_for_app', refs, actions)
-    _.theme_widget('update_quick_actions_for_app', refs, actions)
-    _.theme_widget('update_steps_wizard_for_app', refs, actions)
-  }
-  // DOCS throws for a sid without registered actions (DOCS/index.js:45), the site sections have none yet
-  function get_actions (sid) {
-    try { return docs_admin.get_actions(sid) } catch (e) { return [] }
   }
   function fail_message (msg) { console.warn('app: unhandled message', msg) }
 }
@@ -11567,37 +11507,19 @@ function defaults () {
       mapping: { style: 'style', content: 'content' }
     }
   }
-  const devkit_datasets = [
-    'commands', 'icons', 'scroll', 'actions', 'hardcons', 'files', 'highlight',
-    'active_tab', 'entries', 'runtime', 'mode', 'flags', 'keybinds', 'undo',
-    'focused', 'temp_actions', 'temp_quick_actions', 'prefs', 'variables',
-    'data', 'docs_style', 'docs'
-  ]
-  const mapping = { style: 'style' }
   const drive = {
     'style/': {
       'app.css': { $ref: 'app.css' }
     },
-    'content/': {},
-    // tabs inside devkit maps a "count" dataset up to the root
-    'count/': {},
-    'devkit/': {
-      'state.json': { raw: { open: true } }
-    }
-  }
-  for (const name of devkit_datasets) {
-    mapping[name] = name
-    drive[`${name}/`] = {}
+    'content/': {}
   }
   return {
     api,
     _: {
       net: { $: '' },
-      DOCS: { $: '' },
       topnav: { $: '' },
       header: { $: '' },
-      footer: { $: '' },
-      devkit: { $: '' }
+      footer: { $: '' }
     },
     drive: {}
   }
@@ -11605,11 +11527,9 @@ function defaults () {
     return {
       _: {
         net: { 0: '' },
-        DOCS: { 0: '' },
         topnav: section(),
         header: section(),
-        footer: section(),
-        devkit: { $: '', 0: '', mapping }
+        footer: section()
       },
       drive
     }
@@ -11617,7 +11537,7 @@ function defaults () {
 }
 
 }).call(this)}).call(this,"/src/app.js")
-},{"DOCS":1,"STATE":1,"devkit":2,"footer":29,"header":31,"net":1,"topnav":33}],29:[function(require,module,exports){
+},{"STATE":1,"footer":29,"header":31,"net":1,"topnav":33}],29:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -11991,7 +11911,10 @@ const admin = statedb.admin()
 const { id, sdb } = statedb(defaults)
 const { drive } = sdb
 const net = require('net')
-const app = require('../src/app')
+const DOCS = require('DOCS')
+const docs_admin = DOCS(__filename)().admin
+const app = require('..')
+const theme_widget = require('devkit')
 const sheet = new CSSStyleSheet()
 config().then(boot)
 
@@ -12018,21 +11941,43 @@ async function config () {
 
 async function boot () {
   const on = {
-    style: inject
+    style: inject,
+    devkit: show_devkit
   }
   const { io, _ } = net(id)
   io.on = {
-    app: io_app()
+    app: io_app(),
+    theme_widget: io_theme_widget()
   }
-  const [opts] = await sdb.watch(onbatch)
   const el = document.body
   const shadow = el.attachShadow({ mode: 'closed' })
+  shadow.innerHTML = `
+  <div class="site"></div>
+  <aside class="devkit"></aside>
+  <button class="devkit-toggle">devkit</button>`
   shadow.adoptedStyleSheets = [sheet]
-  shadow.append(await app(opts, io.invite('app', { up: id })))
+  const site = shadow.querySelector('.site')
+  const devkit = shadow.querySelector('.devkit')
+  const toggle = shadow.querySelector('.devkit-toggle')
+  toggle.onclick = ontoggle_click
+  const status = { devkit_open: false }
+  const subs = await sdb.watch(onbatch)
+  const opts = find_sub('..')
+  const devkit_sub = find_sub('devkit')
+  const theme_widget_invite = devkit_sub ? io.invite('theme_widget', { up: id }) : null
+  site.append(await app(opts, io.invite('app', { up: id })))
+  if (devkit_sub) devkit.append(await theme_widget({ ...devkit_sub }, theme_widget_invite))
+  else console.error('page: no sub found for "devkit", devkit will not render')
   send_state_entries()
   admin.on(send_state_entries)
 
-  function send_state_entries () { _.app('state_entries', {}, { root: id, entries: sdb.admin.get_all() }) }
+  // subs are found by type, not by position, so a different order from STATE can't mix them up
+  function find_sub (name) { return subs.find(sub => sub.type && sub.type.endsWith(`>${name}`)) }
+
+  function send_state_entries () {
+    if (!_.theme_widget) return
+    _.theme_widget('state_entries', {}, { root: id, entries: sdb.admin.get_all() })
+  }
 
   async function onbatch (batch) {
     for (const { type, paths } of batch) {
@@ -12042,14 +11987,35 @@ async function boot () {
     }
   }
   function fail (data, type) { console.warn('page: invalid batch', { cause: { data, type } }) }
+  function show_devkit ([state]) {
+    const { open } = typeof state === 'string' ? JSON.parse(state) : state
+    status.devkit_open = open
+    el.classList.toggle('devkit-open', open)
+    toggle.textContent = open ? 'close devkit' : 'devkit'
+  }
+  function ontoggle_click () {
+    drive.put('devkit/state.json', { open: !status.devkit_open })
+  }
 
   function io_app () {
+    const handlers = {}
+    return function onmessage_from_app (msg) {
+      const handler = handlers[msg.type] || fail_message
+      handler(msg)
+    }
+    function fail_message (msg) { console.warn('page: unhandled message from app', msg) }
+  }
+
+  function io_theme_widget () {
     const handlers = {
+      set_docs_mode: msg => docs_admin.set_docs_mode(msg.data.active),
+      set_doc_display_handler: msg => docs_admin.set_doc_display_handler(msg.data.callback),
+      focused_app_changed: send_actions,
       admin_put: handle_admin_put,
       admin_register_dataset: handle_admin_register_dataset,
       admin_switch_dataset: handle_admin_switch_dataset
     }
-    return function onmessage_from_app (msg) {
+    return function onmessage_from_devkit (msg) {
       const handler = handlers[msg.type] || fail_message
       handler(msg)
     }
@@ -12075,13 +12041,26 @@ async function boot () {
       sdb.admin.swtch({ type, name })
       send_state_entries()
     }
-    function fail_message (msg) { console.warn('page: unhandled message from app', msg) }
+    function fail_message (msg) { console.warn('page: unhandled message from devkit', msg) }
+  }
+  function send_actions (msg) {
+    const actions = get_actions(msg.data.sid)
+    const refs = { cause: msg.head }
+    _.theme_widget('update_actions_for_app', refs, actions)
+    _.theme_widget('update_quick_actions_for_app', refs, actions)
+    _.theme_widget('update_steps_wizard_for_app', refs, actions)
+  }
+  // DOCS throws for a sid without registered actions (DOCS/index.js:45),
+  // the site sections have none yet
+  function get_actions (sid) {
+    try { return docs_admin.get_actions(sid) } catch (e) { return [] }
   }
 }
 function inject (data) { sheet.replaceSync(data.join('\n')) }
 
 function defaults () {
-  // every dataset of app has to be mapped to a dataset of the page
+  // every dataset of app and devkit has to be mapped to a dataset of the page
+  // tabs inside devkit maps a "count" dataset up to the root
   const datasets = [
     'style', 'content', 'count', 'devkit',
     'commands', 'icons', 'scroll', 'actions', 'hardcons', 'files', 'highlight',
@@ -12096,22 +12075,23 @@ function defaults () {
     drive[`${name}/`] = {}
   }
   drive['style/'] = {
-    'demo.css': { $ref: 'demo.css' }
+    'demo.css': { $ref: 'demo.css' },
+    // the page's own style for the devkit panel, the $ref is relative to web/
+    'devkit.css': { $ref: 'devkit.css' }
+  }
+  drive['devkit/'] = {
+    'state.json': { raw: { open: true } }
   }
   return {
     _: {
       net: 0,
-      '../src/app': { $: '', 0: override_app, mapping }
+      DOCS: 0,
+      '..': { $: '', 0: '', mapping },
+      devkit: { $: '', 0: '', mapping }
     },
     drive
-  }
-  // the page's own style for the devkit panel, the $ref is relative to web/
-  function override_app (args, tools, [app]) {
-    const data = app()
-    data.drive['style/']['devkit.css'] = { $ref: 'devkit.css' }
-    return data
   }
 }
 
 }).call(this)}).call(this,"/web/page.js")
-},{"../src/app":28,"STATE":1,"net":1}]},{},[34]);
+},{"..":28,"DOCS":1,"STATE":1,"devkit":2,"net":1}]},{},[34]);
