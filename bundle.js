@@ -208,7 +208,8 @@ function fallback_module () {
             variables: 'variables',
             data: 'data',
             docs: 'docs',
-            docs_style: 'docs_style'
+            docs_style: 'docs_style',
+            panels: 'panels'
           }
         },
         taskbar: {
@@ -279,6 +280,7 @@ function fallback_module () {
         'variables/': {},
         'data/': {},
         'docs_style/': {},
+        'panels/': {},
         'docs/': {
           'README.md': {
             $ref: '../README.md'
@@ -3473,7 +3475,8 @@ async function program_container (opts, invite) {
   const { drive } = sdb
 
   const on = {
-    style: inject
+    style: inject,
+    panels: onpanels
   }
   const { io, _ } = net(id)
 
@@ -3502,6 +3505,9 @@ async function program_container (opts, invite) {
   let actions_el = null
   let tabbed_editor_el = null
   let graph_explorer_el = null
+  let console_view = false
+  let actions_view = false
+  let graph_explorer_view = false
 
   const subs = await sdb.watch(onbatch)
 
@@ -3541,15 +3547,10 @@ async function program_container (opts, invite) {
   console_history_el = await console_history({ ...subs[0] }, console_history_invite)
   console_history_el.classList.add('console-history')
   console_placeholder.replaceWith(console_history_el)
-  let console_view = false
-  let actions_view = false
-  let graph_explorer_view = false
 
   if (invite) {
-    console_history_el.classList.add('hide')
-    actions_el.classList.add('hide')
+    render_panels()
     tabbed_editor_el.classList.add('show')
-    graph_explorer_el.classList.add('hide')
 
     // Send message to root to set doc display handler
     _.up('set_doc_display_handler', {}, { callback: on_doc_display })
@@ -3565,23 +3566,38 @@ async function program_container (opts, invite) {
   return el
 
   function console_history_toggle_view () {
-    const next_view = !console_view
-    set_panel_visibility(console_history_el, next_view)
-    console_view = next_view
-    update_program_layout()
+    save_panels({ console: !console_view })
   }
 
   function actions_toggle_view (display_data) {
-    const next_view = resolve_display_state(display_data, actions_view)
-    set_panel_visibility(actions_el, next_view)
-    actions_view = next_view
-    update_program_layout()
+    save_panels({ actions: resolve_display_state(display_data, actions_view) })
   }
 
   function graph_explorer_toggle_view () {
-    const next_view = !graph_explorer_view
-    set_panel_visibility(graph_explorer_el, next_view)
-    graph_explorer_view = next_view
+    save_panels({ graph_explorer: !graph_explorer_view })
+  }
+
+  // the open panels live in STATE, so a restart opens them again
+  function save_panels (changes) {
+    const panels = {
+      console: console_view,
+      actions: actions_view,
+      graph_explorer: graph_explorer_view
+    }
+    const next = { ...panels, ...changes }
+    drive.put('panels/open.json', next).catch(on_put_fail)
+    // state saved by an older devkit has no panels dataset, STATE doesn't
+    // add new datasets to it, so there the panels open without being saved
+    function on_put_fail (error) {
+      console.warn('program_container: panels not saved', error.message)
+      onpanels({ data: [next] })
+    }
+  }
+
+  function render_panels () {
+    set_panel_visibility(actions_el, actions_view)
+    set_panel_visibility(console_history_el, console_view)
+    set_panel_visibility(graph_explorer_el, graph_explorer_view)
     update_program_layout()
   }
 
@@ -3605,12 +3621,7 @@ async function program_container (opts, invite) {
   function tabbed_editor_toggle_view (show = true) {
     if (show) {
       set_panel_visibility(tabbed_editor_el, true)
-      set_panel_visibility(actions_el, false)
-      set_panel_visibility(console_history_el, false)
-      set_panel_visibility(graph_explorer_el, false)
-      actions_view = false
-      console_view = false
-      graph_explorer_view = false
+      save_panels({ actions: false, console: false, graph_explorer: false })
     } else {
       set_panel_visibility(tabbed_editor_el, false)
     }
@@ -3662,6 +3673,14 @@ async function program_container (opts, invite) {
   }
   function fail ({ data, type }) { console.warn('invalid message', { cause: { data, type } }) }
   function inject ({ data }) { sheet.replaceSync(data[0]) }
+  function onpanels ({ data }) {
+    const panels = typeof data[0] === 'string' ? JSON.parse(data[0]) : data[0]
+    console_view = panels.console
+    actions_view = panels.actions
+    graph_explorer_view = panels.graph_explorer
+    // the first batch comes before the panels are made, the boot renders it
+    if (console_history_el) render_panels()
+  }
 
   function on_doc_display (display_data) {
     const { content, sid } = display_data
@@ -3756,6 +3775,7 @@ async function program_container (opts, invite) {
         set_panel_visibility(graph_explorer_el, true)
         graph_explorer_view = true
         update_program_layout()
+        save_panels({ graph_explorer: true })
         _.graph_explorer(msg.type, msg.head ? { cause: msg.head } : {}, msg.data)
       }
       function onmessage_send_actions (msg) { _.actions(msg.type, msg.head ? { cause: msg.head } : {}, msg.data) }
@@ -3962,7 +3982,12 @@ function fallback_module () {
         'runtime/': {},
         'mode/': {},
         'undo/': {},
-        'docs_style/': {}
+        'docs_style/': {},
+        'panels/': {
+          'open.json': {
+            raw: { console: false, actions: false, graph_explorer: false }
+          }
+        }
       }
     }
   }
@@ -7046,7 +7071,6 @@ async function graph_explorer (opts, invite) {
   let is_rendering = false // Flag to prevent concurrent rendering operations in virtual scrolling.
   let spacer_element = null // DOM element used to manage scroll position when hubs are toggled.
   let spacer_initial_height = 0
-  let hub_num = 0 // Counter for expanded hubs.
   let last_clicked_node = null // Track the last clicked node instance path for highlighting.
   let root_wand_state = null // Store original root wand state when replaced with jump button
   const manipulated_inside_search = {}
@@ -7974,7 +7998,6 @@ async function graph_explorer (opts, invite) {
     render_menubar()
     render_searchbar()
     await handle_mode_change()
-    if (mode === 'search' && search_query) await perform_search(search_query)
 
     function mode_handler (path, data) {
       const value = parse_json_data(data, path)
@@ -8312,7 +8335,6 @@ async function graph_explorer (opts, invite) {
     })
 
     function set_scroll_and_sync () {
-      drive_updated_by_scroll = true
       container.scrollTop = new_scroll_top
       container.scrollLeft = old_scroll_left
       vertical_scroll_value = container.scrollTop
@@ -8707,7 +8729,8 @@ async function graph_explorer (opts, invite) {
   async function handle_mode_change () {
     menubar.style.display = mode === 'default' ? 'none' : 'flex'
     render_searchbar()
-    await build_and_render_view()
+    if (mode === 'search' && search_query) await perform_search(search_query)
+    else await build_and_render_view()
   }
 
   async function toggle_search_mode () {
@@ -9267,7 +9290,6 @@ async function graph_explorer (opts, invite) {
   async function toggle_hubs (instance_path) {
     const state = get_or_create_state(instance_states, instance_path)
     const was_expanded = state.expanded_hubs
-    state.expanded_hubs ? hub_num-- : hub_num++
     state.expanded_hubs = !state.expanded_hubs
 
     // Update view order tracking for the toggled hubs
@@ -9605,7 +9627,6 @@ async function graph_explorer (opts, invite) {
         spacer_element.remove()
         spacer_element = null
         spacer_initial_height = 0
-        hub_num = 0
       }
 
       vertical_scroll_value = update_scroll_state({ current_value: vertical_scroll_value, new_value: container.scrollTop, name: 'vertical_scroll_value' })
@@ -9822,7 +9843,6 @@ async function graph_explorer (opts, invite) {
 
     if (state.expanded_hubs && Array.isArray(entry.hubs)) {
       state.expanded_hubs = false
-      hub_num = Math.max(0, hub_num - 1) // Decrement hub counter
       for (const hub_path of entry.hubs) {
         await collapse_and_remove_instance(hub_path, instance_path, instance_states, db)
       }
@@ -9843,7 +9863,6 @@ async function graph_explorer (opts, invite) {
 
     if (state.expanded_hubs && Array.isArray(entry.hubs)) {
       state.expanded_hubs = false
-      hub_num = Math.max(0, hub_num - 1)
       for (const hub_path of entry.hubs) {
         await collapse_and_remove_instance(hub_path, instance_path, instance_states, db)
       }
@@ -9878,7 +9897,6 @@ async function graph_explorer (opts, invite) {
 
     if (state.expanded_hubs && Array.isArray(entry.hubs)) {
       state.expanded_hubs = false
-      hub_num = Math.max(0, hub_num - 1)
       for (const hub_path of entry.hubs) {
         await collapse_and_remove_instance_recursively(hub_path, instance_path, instance_states, db)
       }
@@ -10228,7 +10246,8 @@ async function graph_explorer (opts, invite) {
   }
 
   function handle_spacer_element ({ hub_toggle, existing_height, new_scroll_top, sync_fn }) {
-    if (hub_toggle || hub_num > 0) {
+    const has_open_hubs = Object.values(instance_states).some(state => state.expanded_hubs)
+    if (hub_toggle || has_open_hubs) {
       spacer_element = document.createElement('div')
       spacer_element.className = 'spacer'
       container.appendChild(spacer_element)
@@ -10548,7 +10567,7 @@ function fallback_module () {
           'horizontal_scroll_value.json': { raw: '0' },
           'selected_instance_paths.json': { raw: '[]' },
           'confirmed_selected.json': { raw: '[]' },
-          'instance_states.json': { raw: '{}' },
+          'instance_states.json': { raw: '{"|/":{"expanded_subs":true,"expanded_hubs":false}}' },
           'search_entry_states.json': { raw: '{}' },
           'last_clicked_node.json': { raw: 'null' },
           'view_order_tracking.json': { raw: '{}' }
@@ -12066,7 +12085,7 @@ function defaults () {
     'commands', 'icons', 'scroll', 'actions', 'hardcons', 'files', 'highlight',
     'active_tab', 'entries', 'runtime', 'mode', 'flags', 'keybinds', 'undo',
     'focused', 'temp_actions', 'temp_quick_actions', 'prefs', 'variables',
-    'data', 'docs_style', 'docs'
+    'data', 'docs_style', 'docs', 'panels'
   ]
   const mapping = {}
   const drive = {}
