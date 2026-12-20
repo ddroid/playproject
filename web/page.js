@@ -159,7 +159,7 @@ function defaults () {
     'commands', 'icons', 'scroll', 'actions', 'hardcons', 'files', 'highlight',
     'active_tab', 'entries', 'runtime', 'mode', 'flags', 'keybinds', 'undo',
     'focused', 'temp_actions', 'temp_quick_actions', 'prefs', 'variables',
-    'data', 'docs_style', 'docs'
+    'data', 'docs_style', 'docs', 'panels'
   ]
   const mapping = {}
   const drive = {}
