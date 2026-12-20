@@ -51,6 +51,6 @@
   "dependencies": {
     "devkit": "github:ddroid/devkit#d7052431cb4e4fcc3a67a26333d6bc290f596141",
     "rellax": "^1.12.0",
-    "ui-components": "github:ddroid/ui-components#fdd2dfbd6dc189288cc6ae11b5e56482733f4baf"
+    "ui-components": "github:ddroid/ui-components#1cfc48a27fbc40e8c161cd631fb0d5c6baa479a1"
   }
 }
